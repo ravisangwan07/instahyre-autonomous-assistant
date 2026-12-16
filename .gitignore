@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+profile.json
+*.pdf
+.venv/
+venv/
+data/
+!data/.gitkeep
+__pycache__/
+*.py[cod]
+.pytest_cache/

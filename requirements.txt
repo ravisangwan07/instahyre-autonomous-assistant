@@ -1,0 +1,6 @@
+google-genai>=1.0.0
+playwright>=1.49.0
+pydantic>=2.9.0
+apscheduler>=3.10.4
+python-dotenv>=1.0.1
+requests>=2.32.3

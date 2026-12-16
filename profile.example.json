@@ -1,0 +1,25 @@
+{
+  "candidate": {
+    "full_name": "Your Full Name",
+    "email": "you@example.com",
+    "phone": "+91-9999999999",
+    "linkedin_url": "https://www.linkedin.com/in/your-profile/",
+    "github_url": "https://github.com/your-username",
+    "current_location": "Bengaluru, India",
+    "total_experience_years": 2.5,
+    "expected_ctc_lpa": 12.0,
+    "skills": ["Python", "FastAPI", "PostgreSQL", "Docker", "Generative AI", "Machine Learning"],
+    "full_resume_text": "Paste your complete resume text here."
+  },
+  "search": {
+    "keywords": ["Python Backend", "AI ML Engineer", "Full Stack Python"],
+    "locations": ["Remote", "Bengaluru", "Delhi / NCR"]
+  },
+  "limits": {
+    "instahyre_daily_cap": 20,
+    "min_match_score": 75,
+    "min_action_delay_seconds": 4.0,
+    "max_action_delay_seconds": 9.0,
+    "max_consecutive_selector_failures": 3
+  }
+}

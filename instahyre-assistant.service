@@ -1,0 +1,16 @@
+[Unit]
+Description=Instahyre Autonomous Job Assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ravi-sangwan/Desktop/AI-ML/instahyre-autonomous-assistant
+ExecStart=/home/ravi-sangwan/Desktop/AI-ML/instahyre-autonomous-assistant/.venv/bin/python -u /home/ravi-sangwan/Desktop/AI-ML/instahyre-autonomous-assistant/main.py
+Restart=on-failure
+RestartSec=30
+StandardOutput=append:/home/ravi-sangwan/Desktop/AI-ML/instahyre-autonomous-assistant/data/scheduler.log
+StandardError=append:/home/ravi-sangwan/Desktop/AI-ML/instahyre-autonomous-assistant/data/scheduler.log
+
+[Install]
+WantedBy=default.target
