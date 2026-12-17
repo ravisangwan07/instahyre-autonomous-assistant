@@ -158,25 +158,35 @@ class InstahyreWorker:
 
     @staticmethod
     def _close_apply_modal(page: Page) -> None:
-        """Close any open Instahyre opportunity or go-premium modal so it cannot block the next card."""
-        for sel in (
-            "#go-premium-modal button:has-text('No thanks')",
-            "#go-premium-modal .application-modal-close",
-            ".application-modal.candidate-apply-modal .application-modal-close",
-            ".application-modal-close",
-        ):
+        """Close any open Instahyre opportunity, bulk-apply, or go-premium modal."""
+        for _ in range(3):
+            closed_any = False
+            for sel in (
+                "#go-premium-modal a:has-text('No thanks')",
+                "#go-premium-modal button:has-text('No thanks')",
+                "#go-premium-modal :text('No thanks')",
+                "#go-premium-modal .application-modal-close",
+                ".application-modal button:has-text('No thanks')",
+                ".application-modal button:has-text('Skip')",
+                ".application-modal.candidate-apply-modal .application-modal-close",
+                ".application-modal .application-modal-close",
+                ".back-button-modal-close",
+            ):
+                try:
+                    loc = page.locator(sel).first
+                    if loc.count() > 0 and loc.is_visible():
+                        loc.click(timeout=1500)
+                        closed_any = True
+                        time.sleep(0.4)
+                except Exception:
+                    continue
             try:
-                loc = page.locator(sel).first
-                if loc.count() > 0 and loc.is_visible():
-                    loc.click(timeout=1500)
-                    time.sleep(0.4)
+                page.keyboard.press("Escape")
+                time.sleep(0.3)
             except Exception:
-                continue
-        try:
-            page.keyboard.press("Escape")
-            time.sleep(0.3)
-        except Exception:
-            pass
+                pass
+            if not closed_any:
+                break
 
     @staticmethod
     def _wait_for_apply_modal_text(page: Page, timeout_seconds: float = 12.0) -> str:
@@ -192,11 +202,6 @@ class InstahyreWorker:
             except Exception:
                 pass
             time.sleep(0.5)
-        try:
-            if modal.count() > 0:
-                return (modal.inner_text(timeout=1500) or "").strip()
-        except Exception:
-            pass
         return ""
 
     def run(self, mode: str = "dry-run", max_jobs: int | None = None) -> dict[str, Any]:
@@ -210,6 +215,7 @@ class InstahyreWorker:
         results: list[dict[str, Any]] = []
         evaluated = 0
         applied = 0
+        checked_ids_this_run: set[str] = set()
 
         with sync_playwright() as p:
             ctx = self._launch_context(p, headless=self.headless)
@@ -219,44 +225,60 @@ class InstahyreWorker:
                 human_delay(self.min_delay, self.max_delay)
                 self._check_gate(page)
 
-                cards = None
+                matched_sel = None
                 for sel in (".employer-block", "div[ng-repeat*='opp']", ".opportunity-card", "div.card"):
                     try:
                         page.wait_for_selector(sel, state="visible", timeout=22000)
-                        loc = page.locator(sel)
-                        if loc.count() > 0:
-                            cards = loc
+                        if page.locator(sel).count() > 0:
+                            matched_sel = sel
                             break
                     except PlaywrightTimeoutError:
                         continue
-                if cards is None:
+                if matched_sel is None:
                     self._record_selector_failure(f"No Instahyre opportunity cards matched at {page.url}")
                     return {"status": "failed", "evaluated": 0, "applied": 0}
                 self.db.reset_selector_failures()
 
-                total_cards = cards.count()
-                for idx in range(min(total_cards, 40)):
-                    if evaluated >= limit:
-                        break
+                # Dynamically re-scan visible cards because Angular removes each card after Apply
+                while evaluated < limit:
                     can_apply, _ = self.db.can_apply_today(self.daily_cap)
                     if mode == "live" and not can_apply:
                         break
 
                     self._close_apply_modal(page)
-                    card = cards.nth(idx)
+                    cards = page.locator(matched_sel)
+                    cur_count = cards.count()
+                    next_target: tuple[Any, str, str, str, str] | None = None
+
+                    for idx in range(min(cur_count, 40)):
+                        card = cards.nth(idx)
+                        try:
+                            card_text = (card.inner_text(timeout=2000) or "").strip()
+                        except Exception:
+                            continue
+                        lines = [ln.strip() for ln in card_text.splitlines() if ln.strip()]
+                        if not lines:
+                            continue
+                        title = lines[0][:120]
+                        company = lines[1][:100] if len(lines) > 1 else "Company"
+                        job_id = hashlib.sha1(f"{company}|{title}".encode("utf-8")).hexdigest()[:16]
+                        if job_id in checked_ids_this_run:
+                            continue
+                        if self.db.is_job_seen(job_id, ignore_statuses=() if mode == "dry-run" else ("dry_run",)):
+                            checked_ids_this_run.add(job_id)
+                            continue
+                        next_target = (card, job_id, title, company, card_text)
+                        break
+
+                    if next_target is None:
+                        break
+
+                    card, job_id, title, company, card_text = next_target
+                    checked_ids_this_run.add(job_id)
                     try:
                         card.scroll_into_view_if_needed(timeout=3000)
                     except Exception:
                         pass
-                    card_text = (card.inner_text(timeout=2500) or "").strip()
-                    lines = [ln.strip() for ln in card_text.splitlines() if ln.strip()]
-                    if not lines:
-                        continue
-                    title = lines[0][:120]
-                    company = lines[1][:100] if len(lines) > 1 else "Company"
-                    job_id = hashlib.sha1(f"{company}|{title}".encode("utf-8")).hexdigest()[:16]
-                    if self.db.is_job_seen(job_id, ignore_statuses=() if mode == "dry-run" else ("dry_run",)):
-                        continue
 
                     view_btn = self._first_visible(
                         card,
@@ -264,18 +286,28 @@ class InstahyreWorker:
                         timeout_ms=2500,
                     )
                     jd_text = card_text
+                    modal_opened = False
                     if view_btn is not None:
-                        try:
-                            view_btn.click(timeout=5000)
-                            modal_text = self._wait_for_apply_modal_text(page, timeout_seconds=12.0)
-                            if modal_text:
-                                jd_text = modal_text
-                            else:
-                                detail = self._first_visible(page, [".job-description", ".opportunity-details", "div[role='dialog']"], timeout_ms=2500)
-                                if detail is not None:
-                                    jd_text = (detail.inner_text(timeout=2000) or card_text).strip()
-                        except Exception as exc:
-                            logger.debug("Error opening Instahyre modal for %s: %s", title, exc)
+                        for click_try in range(2):
+                            try:
+                                if click_try == 0:
+                                    view_btn.click(timeout=5000)
+                                else:
+                                    view_btn.evaluate("el => el.click()")
+                                modal_text = self._wait_for_apply_modal_text(page, timeout_seconds=12.0)
+                                if modal_text:
+                                    jd_text = modal_text
+                                    modal_opened = True
+                                    break
+                            except Exception as exc:
+                                logger.debug("Click attempt %d for %s failed: %s", click_try + 1, title, exc)
+                                self._close_apply_modal(page)
+
+                    if not modal_opened and view_btn is not None:
+                        logger.warning("Could not open .candidate-apply-modal for %s; reloading opportunities page cleanly.", title)
+                        page.goto(INSTAHYRE_OPPS_URL, wait_until="load", timeout=45000)
+                        human_delay(3.0, 5.0)
+                        continue
 
                     job_url = page.url or INSTAHYRE_OPPS_URL
                     try:
@@ -321,18 +353,17 @@ class InstahyreWorker:
                             ".application-modal.candidate-apply-modal button.btn-primary:has-text('Apply')",
                             ".application-modal.candidate-apply-modal button:has-text('Apply')",
                             "button.new-btn.btn-primary:has-text('Apply')",
-                            "button:has-text('Apply')",
                         ],
                         timeout_ms=4000,
                     )
                     if apply_btn is not None:
                         apply_btn.click(timeout=5000)
-                        human_delay(2.0, 4.0)
+                        human_delay(2.5, 4.5)
                         self.db.record_job(job_id, title, company, job_url, "applied", "", ev.match_score, ev.reason, jd_text)
                         applied += 1
                         results.append({"title": title, "company": company, "score": ev.match_score, "status": "applied"})
                     else:
-                        ext_link = self._first_visible(page, [".application-modal.candidate-apply-modal a[target='_blank']"], timeout_ms=800)
+                        ext_link = self._first_visible(page, [".application-modal.candidate-apply-modal a:has-text('Apply')"], timeout_ms=800)
                         status_val = "skipped_external" if ext_link is not None else "failed"
                         self.db.record_job(job_id, title, company, job_url, status_val, "", ev.match_score, ev.reason, jd_text)
                         results.append({"title": title, "company": company, "score": ev.match_score, "status": status_val})
