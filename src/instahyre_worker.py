@@ -282,7 +282,7 @@ class InstahyreWorker:
 
                     view_btn = self._first_visible(
                         card,
-                        ["button.btn-interested", "button:has-text('View job')", "button:has-text('View')", "a:has-text('View')"],
+                        ["button.btn-interested", "a#employer-profile-opportunity", "button:has-text('View job')", "button:has-text('View')", "a:has-text('View')"],
                         timeout_ms=2500,
                     )
                     jd_text = card_text
@@ -293,7 +293,11 @@ class InstahyreWorker:
                                 if click_try == 0:
                                     view_btn.click(timeout=5000)
                                 else:
-                                    view_btn.evaluate("el => el.click()")
+                                    alt_link = card.locator("a#employer-profile-opportunity").first
+                                    if alt_link.count() > 0:
+                                        alt_link.evaluate("el => el.click()")
+                                    else:
+                                        view_btn.evaluate("el => el.click()")
                                 modal_text = self._wait_for_apply_modal_text(page, timeout_seconds=12.0)
                                 if modal_text:
                                     jd_text = modal_text
@@ -306,7 +310,11 @@ class InstahyreWorker:
                     if not modal_opened and view_btn is not None:
                         logger.warning("Could not open .candidate-apply-modal for %s; reloading opportunities page cleanly.", title)
                         page.goto(INSTAHYRE_OPPS_URL, wait_until="load", timeout=45000)
-                        human_delay(3.0, 5.0)
+                        try:
+                            page.wait_for_selector(matched_sel, state="visible", timeout=22000)
+                        except PlaywrightTimeoutError:
+                            pass
+                        human_delay(2.0, 4.0)
                         continue
 
                     job_url = page.url or INSTAHYRE_OPPS_URL
