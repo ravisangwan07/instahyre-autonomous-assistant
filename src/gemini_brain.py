@@ -64,11 +64,13 @@ class GeminiBrain:
 
     def evaluate_jd(self, title: str, company: str, location: str, jd_text: str, profile: dict[str, Any]) -> JDEvaluation:
         cand = profile.get("candidate", {})
-        min_score = int(profile.get("limits", {}).get("min_match_score", 75))
+        min_score = int(profile.get("limits", {}).get("min_match_score", 66))
         sys_inst = (
-            "Evaluate an Instahyre job opportunity for Ravi Sangwan (Python/FastAPI/Django backend + AI/ML, 2.2 yrs exp, "
-            "preferred NCR/Remote/Hybrid, open to strong product companies anywhere in India, expected 12 LPA). "
-            f"Set should_apply=true only if match_score >= {min_score} and no dealbreakers ({profile.get('search', {}).get('dealbreakers', [])})."
+            "Evaluate an Instahyre job opportunity for Ravi Sangwan (Python/FastAPI/Django/Flask backend + AI/ML/GenAI, 2.2 yrs exp, M.Tech AI/ML, "
+            "preferred NCR/Remote/Hybrid, open to relocating to Bengaluru/Hyderabad/Pune for strong product/tech companies, expected 12 LPA). "
+            "Score 70-92 for strong Python/Backend/AI-ML/Full-Stack roles asking 0-4 yrs (or 3-5 yrs stretch) without penalizing Bangalore/Hyderabad/Pune locations; "
+            "score < 60 for non-Python stacks (Java/Spring-only, .NET, iOS/Android, 6+ yrs lead). "
+            f"Set should_apply=true if match_score >= {min_score} and no dealbreakers ({profile.get('search', {}).get('dealbreakers', [])})."
         )
         prompt = f"Job: {title} at {company} ({location})\n\nJD:\n{jd_text[:5000]}\n\nCandidate:\n{json.dumps({'exp': cand.get('total_experience_years'), 'skills': cand.get('skills'), 'preferred_locations': cand.get('preferred_locations'), 'resume_summary': cand.get('resume_summary')}, indent=2)}"
         res: JDEvaluation = self._generate_structured(prompt, JDEvaluation, sys_inst)
